@@ -177,7 +177,7 @@ struct LSM6DSOutputHandler {
 			}
 		}
 		// read directly from i2c if fifo did not have data (i.e. no sensor hub, or 9 byte mag)
-		if (magPollingEnabled && !fifoMagRead) {
+		if (magPollingEnabled && !fifoMagRead && !magOnSensorHub) {
 			uint64_t now = millis();
 			if (now - lastMagPollMillis >= MagTs * 1000) {
 				size_t dataSize = auxDeviceDummyBytes + (magDataWidth == MagDataWidth::NineByte ? 9 : 6);
@@ -281,6 +281,7 @@ struct LSM6DSOutputHandler {
 	}
 
 	bool magPollingEnabled = false;
+	bool magOnSensorHub = false;
 	uint8_t magDataReg = 0x00;
 	MagDataWidth magDataWidth;
 	uint64_t lastMagPollMillis = 0;
@@ -288,6 +289,7 @@ struct LSM6DSOutputHandler {
 		magDataReg = dataReg;
 		magDataWidth = dataWidth;
 		lastMagPollMillis = millis();
+		magOnSensorHub = dataWidth == MagDataWidth::SixByte;
 
 		if (dataWidth == MagDataWidth::SixByte) {
 			// process 6 byte mags in bulkRead fifo
