@@ -42,7 +42,7 @@ struct LSM6DSR : LSM6DSOutputHandler {
 
 	static constexpr float GyrFreq = 208;
 	static constexpr float AccFreq = 104;
-	static constexpr float MagFreq = 120;
+	static constexpr float MagFreq = 104;
 	static constexpr float TempFreq = 52;
 
 	static constexpr float GyrTs = 1.0 / GyrFreq;
@@ -95,7 +95,7 @@ struct LSM6DSR : LSM6DSOutputHandler {
 	};
 
 	LSM6DSR(RegisterInterface& registerInterface, SlimeVR::Logging::Logger& logger)
-		: LSM6DSOutputHandler(registerInterface, logger) {}
+		: LSM6DSOutputHandler(registerInterface, logger, LSM6DSRSensorHubConfig) {}
 
 	bool initialize() {
 		// perform initialization step
@@ -123,6 +123,10 @@ struct LSM6DSR : LSM6DSOutputHandler {
 			MagTs,
 			TempTs
 		);
+	}
+
+	void deinit() {
+		m_RegisterInterface.writeReg(Regs::Ctrl3C::reg, Regs::Ctrl3C::valueSwReset);
 	}
 };
 

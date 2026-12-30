@@ -60,6 +60,7 @@ struct MagDefinition {
 	uint8_t dataReg;
 
 	std::function<bool(MagDefinition& self, MagInterface& interface)> setup;
+	std::function<void(MagInterface& interface)> deinit;
 
 	float resolution;
 };
@@ -67,6 +68,7 @@ struct MagDefinition {
 class MagDriver {
 public:
 	bool init(MagInterface&& interface, bool supports9ByteMags);
+	void deinit();
 	void startPolling() const;
 	void stopPolling() const;
 	void scaleMagSample(const uint8_t* sample, float* scaled) const;

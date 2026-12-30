@@ -26,6 +26,7 @@
 #include "GlobalVars.h"
 #include "Wire.h"
 #include "batterymonitor.h"
+#include "button.h"
 #include "credentials.h"
 #include "debugging/Benchmark.h"
 #include "globals.h"
@@ -78,6 +79,11 @@ void setup() {
 	Serial.println();
 	Serial.println();
 	Serial.println();
+
+#ifdef ON_OFF_BUTTON_PIN
+	OnOffButton::getInstance().setup();
+	OnOffButton::getInstance().onBeforeSleep([]() { sensorManager.deinitAll(); });
+#endif
 
 	logger.info("SlimeVR v" FIRMWARE_VERSION " starting up...");
 
@@ -212,6 +218,14 @@ void loop() {
 		SerialCommands::printState();
 	}
 	printStateBM.after();
+#endif
+
+#ifdef ON_OFF_BUTTON_PIN
+	OnOffButton::getInstance().tick();
+
+	if (!sensorManager.allAtRest()) {
+		OnOffButton::getInstance().signalTrackerMoved();
+	}
 #endif
 
 	SlimeVR::Logging::Logger::tick();

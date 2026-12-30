@@ -49,6 +49,12 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 				return true;
 			},
 
+		.deinit =
+			[](MagInterface& interface) {
+				interface.writeByte(0x0b, 0x80);
+				interface.writeByte(0x0b, 0x00);  // Soft reset
+			},
+
 		.resolution = 0.025f, // 8 gauss sensitivity (1 gauss (100ut) scaled by 8 = 100ut / 8)
 	},
 	MagDefinition{
@@ -65,12 +71,19 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 
 		.setup =
 			[](MagDefinition& self, MagInterface& interface) {
+				interface.writeByte(0x20, 0x00);  // Make sure suspend is off
+				delay(4);
 				interface.writeByte(0x32, 0x01);  // Soft reset
 				delay(50);
 				interface.writeByte(0x30, 0x20);  // Noise suppression: low
 				interface.writeByte(0x41, 0x2d);  // Oversampling: 32X
 				interface.writeByte(0x31, 0x02);  // Continuous measurement @ 10Hz
 				return true;
+			},
+
+		.deinit =
+			[](MagInterface& interface) {
+				interface.writeByte(0x20, 0x02);  // Suspend
 			},
 
 		.resolution = 0.3f,
@@ -117,6 +130,11 @@ std::vector<MagDefinition> MagDriver::supportedMags{
 				return true;
 			},
 
+		.deinit =
+			[](MagInterface& interface) {
+				interface.writeByte(0x06, 0x00);
+			},
+
 		.resolution = 0.007f,
 	},
 };
@@ -157,6 +175,14 @@ bool MagDriver::init(MagInterface&& interface, bool supports9ByteMags) {
 
 	this->interface = interface;
 	return detectedMag.has_value();
+}
+
+void MagDriver::deinit() {
+	if (!detectedMag) {
+		return;
+	}
+
+	detectedMag->deinit(interface);
 }
 
 void MagDriver::startPolling() const {

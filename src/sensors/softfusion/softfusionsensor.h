@@ -445,6 +445,11 @@ public:
 	uint32_t m_lastTemperaturePacketSent = 0;
 
 	RestCalibrationDetector calibrationDetector;
+	void deinit() final {
+		magDriver.deinit();
+		m_sensor.deinit();
+	}
+	bool isAtRest() final { return m_fusion.getRestDetected(); }
 
 	SoftFusion::MagDriver magDriver;
 

@@ -34,16 +34,37 @@
 
 namespace SlimeVR::Sensors::SoftFusion::Drivers {
 
+struct LSM6DSSensorHubConfig {
+	bool pullUpInIfCfg;
+	uint8_t masterPullUp;
+	uint8_t slv0Odr;
+};
+
+static constexpr LSM6DSSensorHubConfig LSM6DSVSensorHubConfig{
+	.pullUpInIfCfg = true,
+	.masterPullUp = 0,
+	.slv0Odr = 0b10000000,
+};
+
+static constexpr LSM6DSSensorHubConfig LSM6DSRSensorHubConfig{
+	.pullUpInIfCfg = false,
+	.masterPullUp = 0b00001000,
+	.slv0Odr = 0b00000000,
+};
+
 struct LSM6DSOutputHandler {
 	LSM6DSOutputHandler(
 		RegisterInterface& registerInterface,
-		SlimeVR::Logging::Logger& logger
+		SlimeVR::Logging::Logger& logger,
+		const LSM6DSSensorHubConfig& sensorHubConfig = LSM6DSVSensorHubConfig
 	)
 		: m_RegisterInterface(registerInterface)
-		, m_Logger(logger) {}
+		, m_Logger(logger)
+		, m_SensorHubConfig(sensorHubConfig) {}
 
 	RegisterInterface& m_RegisterInterface;
 	SlimeVR::Logging::Logger& m_Logger;
+	const LSM6DSSensorHubConfig m_SensorHubConfig;
 
 	struct BaseRegs {
 		struct IFCFG {
@@ -74,7 +95,6 @@ struct LSM6DSOutputHandler {
 		};
 		struct SHUBSlv0Config {
 			static constexpr uint8_t reg = (0x17); // SLV0_CONFIG
-			static constexpr uint8_t value = (0b10000000); // 120hz
 			static constexpr uint8_t enableFifo = (0b00001000); // enable fifo data batching (BATCH_EXT_SENS_0_EN)
 		};
 		struct SHUBSlv0Datawrite {
@@ -184,11 +204,13 @@ struct LSM6DSOutputHandler {
 	// Setup SensorHub SLV0
 	void setupAux(uint8_t address, bool writeMode) {
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::main);
-		m_RegisterInterface.writeReg(BaseRegs::IFCFG::reg, BaseRegs::IFCFG::value); // pullup i2c master & setup int pin
+		if (m_SensorHubConfig.pullUpInIfCfg) {
+			m_RegisterInterface.writeReg(BaseRegs::IFCFG::reg, BaseRegs::IFCFG::value); // pullup i2c master & setup int pin
+		}
 		// reset sensor hub
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // switch to sensor hub regs
 		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::reset); // trigger reset
-		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::clear); // set back to 0 after reset
+		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::clear); // set back to 0 after reset
 		// setup access to aux on slv0
 		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Add::reg, (auxDeviceId << 1) | (writeMode ? 0x00 : 0x01) ); // SLV0_ADD = deviceId, set to read or write mode
 		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0SubAdd::reg, address); // SLV0_SUBADD = address
@@ -200,9 +222,9 @@ struct LSM6DSOutputHandler {
 		// readAux(address); // check value before change
 		setupAux(address, true);
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // enable reading from sensor hub
-		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Config::reg, BaseRegs::SHUBSlv0Config::value);
+		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Config::reg, m_SensorHubConfig.slv0Odr);
 		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Datawrite::reg, value); // set data to write
-		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::masterOn | BaseRegs::SHUBMasterConfig::writeOnce);
+		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::masterOn | BaseRegs::SHUBMasterConfig::writeOnce);
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::main); // return to main register bank
 		delay(50);
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // enable reading from sensor hub
@@ -241,8 +263,8 @@ struct LSM6DSOutputHandler {
 	void readAux(uint8_t address, uint8_t size, uint8_t* buffer) {
 		setupAux(address, false);
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // enable reading from sensor hub
-		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Config::reg, BaseRegs::SHUBSlv0Config::value | (0x01 + auxDeviceDummyBytes)); // read 1 byte + dummy bytes.
-		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::masterOn); // turn on sensor hub i2c master
+		m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Config::reg, m_SensorHubConfig.slv0Odr | (0x01 + auxDeviceDummyBytes)); // read 1 byte + dummy bytes.
+		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::masterOn); // turn on sensor hub i2c master
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::main); // return to main register bank
 		delay(50);
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // enable reading from sensor hub
@@ -273,15 +295,15 @@ struct LSM6DSOutputHandler {
 			m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // enable reading from sensor hub regs
 			uint8_t magDataSize = 6; // does not support dummy bytes, max slave read is 7 bytes.
 			// configure and start reading
-			m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Config::reg, BaseRegs::SHUBSlv0Config::value | BaseRegs::SHUBSlv0Config::enableFifo | magDataSize);
-			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::masterOn); // turn on sensor hub i2c master
+			m_RegisterInterface.writeReg(BaseRegs::SHUBSlv0Config::reg, m_SensorHubConfig.slv0Odr | BaseRegs::SHUBSlv0Config::enableFifo | magDataSize);
+			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::masterOn); // turn on sensor hub i2c master
 		}
 		else if (dataWidth == MagDataWidth::NineByte) {
 			// process 9 byte mags using direct i2c passthrough and readAuxData()
 			m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // enable reading from sensor hub regs
 			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::reset); // trigger reset
-			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::clear); // set back to 0 after reset
-			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::passthrough); // turn on i2c passthrough
+			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::clear); // set back to 0 after reset
+			m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::passthrough); // turn on i2c passthrough
 		}
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::main); // return to main register bank
 		magPollingEnabled = true;
@@ -299,7 +321,7 @@ struct LSM6DSOutputHandler {
 		// reset sensor hub
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::shub); // switch to sensor hub regs
 		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::reset); // trigger reset
-		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, BaseRegs::SHUBMasterConfig::clear); // set back to 0 after reset
+		m_RegisterInterface.writeReg(BaseRegs::SHUBMasterConfig::reg, m_SensorHubConfig.masterPullUp | BaseRegs::SHUBMasterConfig::clear); // set back to 0 after reset
 		m_RegisterInterface.writeReg(BaseRegs::CFGAccess::reg, BaseRegs::CFGAccess::main); // return to main register bank
 		magPollingEnabled = false; 
 	}
